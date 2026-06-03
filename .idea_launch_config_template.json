@@ -1,0 +1,79 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Wire Client (方案1)",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/debug_wire_client.py",
+      "console": "integratedTerminal",
+      "args": [
+        "-i",
+        "你好，请分析当前文件夹结构"
+      ],
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      }
+    },
+    {
+      "name": "Debug Wire Stdin (方案2)",
+      "type": "python",
+      "request": "launch",
+      "module": "kimi_cli.web.runner.worker",
+      "console": "integratedTerminal",
+      "args": [
+        "550e56f6-8ff8-4ea8-9d9f-588f9f245a0e"
+      ],
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "PYTHONUNBUFFERED": "1"
+      },
+      "preLaunchTask": "prepare_input_file"
+    },
+    {
+      "name": "Worker Process (Direct)",
+      "type": "python",
+      "request": "launch",
+      "module": "kimi_cli.web.runner.worker",
+      "console": "integratedTerminal",
+      "args": [
+        "your-session-id-here"
+      ],
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false,
+      "env": {
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      }
+    },
+    {
+      "name": "WireServer Direct Test",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/src/kimi_cli/wire/server.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true
+    }
+  ],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "prepare_input_file",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "-c",
+          "if [ ! -f test_wire_input.jsonl ]; then cat > test_wire_input.jsonl << 'EOF'\n{\"jsonrpc\": \"2.0\", \"id\": \"init-1\", \"method\": \"initialize\", \"params\": {\"client_name\": \"debug\", \"capabilities\": {\"supports_question\": true}}}\n{\"jsonrpc\": \"2.0\", \"id\": \"run-1\", \"method\": \"run\", \"params\": {\"user_input\": \"你好\"}}\nEOF\nfi"
+        ],
+        "problemMatcher": []
+      }
+    ]
+  }
+}
+

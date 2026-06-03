@@ -1,0 +1,189 @@
+@startuml kimi_web_startup_sequence
+title kimi web 启动全链路时序图\n从命令行到浏览器对话
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 200
+skinparam sequenceGroupBackgroundColor #F0F8FF
+skinparam sequenceGroupBorderColor #4169E1
+skinparam noteBorderColor #DAA520
+skinparam noteBackgroundColor #FFFACD
+skinparam participantBackgroundColor #E6F3FF
+skinparam participantBorderColor #4169E1
+skinparam sequenceArrowThickness 1.5
+
+actor 用户 as User
+participant "Shell / zsh" as Shell
+participant "cli/__init__.py\n(Typer kimi)" as CLI
+participant "cli/web.py\n(Typer web)" as WebCLI
+participant "web/app.py\n(run_web_server)" as WebApp
+participant "uvicorn" as Uvicorn
+participant "FastAPI\n(create_app)" as FastAPI
+participant "KimiCLIRunner" as Runner
+participant "Browser" as Browser
+participant "web/api/sessions.py\n(session_stream)" as SessionAPI
+participant "runner/process.py\n(SessionProcess)" as Process
+participant "runner/worker.py\n(Worker子进程)" as Worker
+participant "app.py\n(KimiCLI)" as KimiCLI
+participant "kimisoul.py\n(KimiSoul)" as Soul
+participant "LLM API" as LLM
+
+== ① CLI 分发（Typer）==
+
+User -> Shell : 输入 kimi web
+Shell -> Shell : 在 $PATH 查找 kimi\n找到 .venv/bin/kimi
+note right of Shell
+  shebang: #!/.venv/bin/python3
+  from kimi_cli.cli import cli
+  sys.exit(cli())
+end note
+Shell -> CLI : cli() — Typer 解析 sys.argv
+CLI -> CLI : callback(invoke_without_command=True)\n发现有子命令 "web"，return 退出
+CLI -> WebCLI : add_typer(web_cli, name="web")\n调用 web() 函数
+
+== ② 服务启动准备（run_web_server）==
+
+WebCLI -> WebApp : run_web_server(host, port, open_browser=True)
+WebApp -> WebApp : find_available_port(5494)\n探测端口是否可用
+WebApp -> WebApp : 生成 session_token（公网模式）\n或跳过（本地模式）
+WebApp -> WebApp : print_banner()\n打印 ASCII KIMI CODE 大字
+
+WebApp -> WebApp : threading.Thread(open_browser_after_delay)\nthread.start() — 后台线程 1.5s 后触发
+note right of WebApp
+  daemon 线程，不阻塞主线程
+  1.5s 后: webbrowser.open(browser_url)
+end note
+
+== ③ uvicorn 启动（阻塞）==
+
+WebApp -> Uvicorn : uvicorn.run(\n  "kimi_cli.web.app:create_app",\n  factory=True, host, port\n)
+note right of Uvicorn
+  factory=True: uvicorn 自己调用 create_app()
+  支持 --reload 热重载
+  **这行之后主线程阻塞，直到 Ctrl+C**
+end note
+
+Uvicorn -> FastAPI : create_app() — 工厂函数
+FastAPI -> FastAPI : add_middleware(GZipMiddleware)
+FastAPI -> FastAPI : add_middleware(AuthMiddleware)
+FastAPI -> FastAPI : add_middleware(CORSMiddleware)
+FastAPI -> FastAPI : include_router(config_router)    # /api/config
+FastAPI -> FastAPI : include_router(sessions_router)  # /api/sessions + WebSocket
+FastAPI -> FastAPI : include_router(work_dirs_router) # /api/work-dirs
+FastAPI -> FastAPI : mount("/", StaticFiles)           # 兜底静态文件
+
+FastAPI -> Runner : lifespan startup:\nKimiCLIRunner() — 初始化
+note right of Runner
+  __init__: self._sessions = {}
+  start(): pass  ← 什么都没做！
+  懒加载策略：按需创建 Worker
+end note
+
+Uvicorn -> Uvicorn : 打印 "Application startup complete."
+note right of Uvicorn
+  出现这行 = 服务已就绪，可接受请求
+end note
+
+== ④ 浏览器自动打开 ==
+
+WebApp -> Browser : webbrowser.open("http://127.0.0.1:5494/")\n（1.5s 后，后台线程触发）
+
+== ⑤ HTTP GET / → React 入口 ==
+
+Browser -> Uvicorn : HTTP GET /
+Uvicorn -> FastAPI : 路由查找（无匹配）
+FastAPI -> FastAPI : StaticFiles 兜底处理
+FastAPI --> Browser : 返回 static/index.html（React 入口 HTML）
+
+== ⑥ 浏览器执行 React JS ==
+
+Browser -> Browser : 加载并执行 React JS Bundle
+Browser -> FastAPI : GET /api/sessions\n获取历史 session 列表
+FastAPI --> Browser : [ session1, session2, ... ]
+
+Browser -> Browser : 读取 URL 参数 ?session=xxx\n若有则尝试恢复已有 session
+
+alt 用户点击"新建对话"
+  Browser -> FastAPI : POST /api/sessions\n{ "work_dir": "/home/user" }
+  FastAPI -> FastAPI : KimiCLISession.create(work_dir)\n创建 Session 目录和 context.jsonl
+  FastAPI --> Browser : { session_id: "uuid", ... }
+end
+
+Browser -> Uvicorn : WebSocket 升级请求\nws://127.0.0.1:5494/api/sessions/{session_id}/stream
+
+== ⑦ session_stream() 处理 WebSocket ==
+
+Uvicorn -> SessionAPI : session_stream(session_id, websocket)
+SessionAPI -> SessionAPI : 鉴权检查（token/origin/LAN-only）
+SessionAPI -> SessionAPI : load_session_by_id(session_id)\n确认 session 存在
+
+alt 有历史记录（wire.jsonl 存在）
+  SessionAPI -> Process : add_websocket_and_begin_replay(ws)\n进入回放模式（缓冲新消息）
+  SessionAPI -> SessionAPI : replay_history(ws, session_dir)\n逐行读取 wire.jsonl
+  loop 每条历史消息
+    SessionAPI --> Browser : send_text(jsonrpc_event)
+  end
+  SessionAPI --> Browser : send_history_complete 信号
+end
+
+SessionAPI -> Process : runner.get_or_create_session(session_id)\n获取或创建 SessionProcess 对象
+SessionAPI -> Process : session_process.end_replay(ws)\n刷新缓冲的实时消息
+SessionAPI -> Process : session_process.start()\n启动 Worker 子进程
+
+== ⑧ Worker 子进程启动 ==
+
+Process -> Worker : asyncio.create_subprocess_exec(\n  "python -m kimi_cli.web.runner.worker",\n  session_id,\n  stdin=PIPE, stdout=PIPE\n)
+note right of Process
+  16MB buffer 支持大消息（图片 base64）
+  _read_task = create_task(_read_loop())
+  后台持续读取 stdout
+end note
+
+Worker -> Worker : load_session_by_id(session_id)\n读取 session 配置
+Worker -> Worker : get_global_mcp_config_file()\n加载 MCP 配置
+Worker -> KimiCLI : KimiCLI.create(session, mcp_configs)\n初始化 Agent 运行时
+KimiCLI -> Soul : 创建 KimiSoul\n加载 Runtime / Agent / Toolset
+Worker -> Worker : kimi_cli.run_wire_stdio()\n启动 WireServer 监听 stdin
+
+Process --> Browser : send_status_snapshot(ws)\n发送 "idle" 状态快照
+
+note over Browser, Soul
+  **至此，kimi web 全链路就绪，用户可以开始对话**
+end note
+
+== ⑨ 双向消息流转（对话阶段）==
+
+User -> Browser : 输入 "你好，帮我写一个 Python 函数"
+Browser -> Uvicorn : WebSocket send_text(\n  {"jsonrpc":"2.0","method":"prompt",\n   "id":"abc","params":{"user_input":"你好..."}}\n)
+Uvicorn -> SessionAPI : websocket.receive_text()
+SessionAPI -> Process : send_message(message)\n写入子进程 stdin
+
+Process -> Worker : stdin.write(jsonrpc_prompt + "\n")
+Worker -> Soul : KimiSoul.run(user_input)
+Soul -> LLM : 调用 LLM API（流式）
+LLM --> Soul : token 流式返回
+
+loop 每个 token
+  Soul -> Worker : WireServer 输出事件\n{"method":"event","params":{"type":"ContentPart","text":"你"}}
+  Worker -> Process : stdout 逐行输出
+  Process -> Process : _read_loop 读取一行
+  Process -> Browser : _broadcast(line)\n广播给所有 WebSocket 客户端
+  Browser -> Browser : 渲染 token，实时更新 UI
+end
+
+Soul -> Worker : TurnComplete 事件
+Worker -> Process : stdout 输出 TurnComplete
+Process -> Process : _handle_out_message: 移除 in_flight_prompt_id\n切换状态 busy -> idle
+Process --> Browser : emit_status("idle")
+Browser -> Browser : 显示完整回复
+
+== ⑩ 历史持久化 ==
+
+Worker -> Worker : 每条 Wire 消息写入\n~/.kimi/sessions/{id}/wire.jsonl
+note right of Worker
+  每行一条 JSON 记录
+  下次打开 session 时回放历史
+end note
+
+@enduml
+

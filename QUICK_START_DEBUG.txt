@@ -1,0 +1,124 @@
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                     动态 Agent 调试快速开始指南                                  ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+📋 任务：调试 load_agent() 中恢复动态 Agent 的代码（第 324-332 行）
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🚀 快速步骤：
+
+  STEP 1: 创建测试动态 Agent（生成 state.json）
+  ─────────────────────────────────────────────
+  $ uv run debug_create_dynamic_agent.py --session-id 5d2e56f6-8ff8-4ea8-9d9f-588f9f245a0e
+
+  STEP 2: 查看调试信息
+  ──────────────────
+  $ ./show_debug_info.sh
+
+  STEP 3: 运行调试脚本
+  ──────────────────
+  $ uv run debug_restore_dynamic_agent.py
+
+  STEP 4: 在 IDE 中设置断点
+  ──────────────────────
+  文件: src/kimi_cli/soul/agent.py
+  行数: 324
+  代码: for subagent_spec in runtime.session.state.dynamic_subagents:
+
+  STEP 5: 启动调试
+  ──────────────
+  使用 PyCharm/VSCode 的调试器，或运行：
+  $ python -m pdb debug_restore_dynamic_agent.py
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📁 关键文件位置：
+
+  脚本：
+    ✓ debug_create_dynamic_agent.py    - 创建测试 Agent
+    ✓ debug_restore_dynamic_agent.py   - 调试恢复流程
+    ✓ show_debug_info.sh               - 显示调试信息
+    ✓ DEBUG_DYNAMIC_AGENT.md           - 完整文档
+
+  生成文件：
+    state.json: ~/.kimi/sessions/add8f6150a9b63ea920f743a069bce36/
+                  5d2e56f6-8ff8-4ea8-9d9f-588f9f245a0e/state.json
+
+  源代码：
+    src/kimi_cli/soul/agent.py (第 324-332 行)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🔍 关键概念：
+
+  ┌─ 动态 Agent 的生命周期
+  │
+  ├─ 创建 (CreateSubagent 工具 或 debug 脚本)
+  │   └─ DynamicSubagentSpec 添加到 session.state
+  │
+  ├─ 持久化 (save_session_state)
+  │   └─ state.json 写入磁盘
+  │
+  ├─ 恢复 (load_agent 第 324-332 行) ← 调试点
+  │   └─ 从 state.json 读取并重建 Agent
+  │
+  └─ 可用 (runtime.labor_market.subagents)
+      └─ 可以通过 Task 工具调用
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+💡 调试技巧：
+
+  PyCharm:
+    1. 打开 src/kimi_cli/soul/agent.py
+    2. 点击第 324 行左侧设置红点
+    3. 右键 → Debug 运行脚本
+    4. 或按 Ctrl+Shift+D
+
+  VSCode:
+    1. 打开 src/kimi_cli/soul/agent.py
+    2. 点击第 324 行左侧空白处设置断点
+    3. 按 F5 启动调试
+    4. 选择 Python 作为环境
+
+  命令行 pdb:
+    $ python -m pdb debug_restore_dynamic_agent.py
+    (Pdb) b src/kimi_cli/soul/agent.py:324
+    (Pdb) c
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+✅ 检查清单：
+
+  □ 已运行 debug_create_dynamic_agent.py
+  □ 已验证 state.json 内容
+  □ 已查看 show_debug_info.sh 的输出
+  □ 已运行 debug_restore_dynamic_agent.py
+  □ 已在 IDE 中设置断点
+  □ 已启动调试器并逐步执行代码
+  □ 已理解 DynamicSubagentSpec 的结构
+  □ 已理解动态 Agent 的恢复流程
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📚 详细文档：
+
+  查看完整的调试指南：
+  $ cat DEBUG_DYNAMIC_AGENT.md
+
+  或在文本编辑器中打开：
+  $ code DEBUG_DYNAMIC_AGENT.md
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🎯 你现在可以：
+  ✓ 查看动态 Agent 的数据结构
+  ✓ 理解 state.json 的内容
+  ✓ 在恢复流程中设置断点
+  ✓ 逐步执行代码
+  ✓ 观察变量值的变化
+  ✓ 调试 labor_market 的更新过程
+
+祝你调试愉快！🚀
+

@@ -1,0 +1,397 @@
+================================================================================
+如何调试 CLI 启动和 Wire 通信的完整过程
+================================================================================
+
+问题: 我想看看 CLI 启动，创建 Wire 通信的整个过程，该怎么调试？
+
+答案: 使用两个新创建的调试工具：
+  1. debug_wire_flow.py - 完整的调试脚本
+  2. WIRE_DEBUG_QUICK_REF.md - 快速参考卡
+
+================================================================================
+🚀 快速开始（3 步）
+================================================================================
+
+步骤 1: 运行调试脚本
+  $ python debug_wire_flow.py
+
+  会输出：
+  - 完整的断点指南
+  - Wire 消息追踪
+  - 数据流可视化
+  - 调试检查清单
+
+步骤 2: 查看关键位置
+  脚本会打印出 10 个关键调试位置，例如：
+
+  1. CLI 启动阶段
+     └─ src/kimi_cli/cli/__init__.py 行 ~710
+
+  2. KimiCLI 创建
+     └─ src/kimi_cli/app.py 行 ~30-50
+
+  3. Wire 创建
+     └─ src/kimi_cli/soul/__init__.py 行 ~176
+
+  ... 还有 7 个位置
+
+步骤 3: 在 PyCharm 中设置断点
+  1. 右键 debug_wire_flow.py → Debug 'debug_wire_flow'
+  2. 按照打印的断点位置设置断点
+  3. 按 F9 (或 Fn+F9) 单步执行
+
+================================================================================
+📊 完整的调试流程
+================================================================================
+
+[完整流程图]
+
+  用户运行 CLI
+       │
+       ├─→ python debug_wire_flow.py
+       │
+       ├─→ 打印调试指南和断点列表
+       │
+       ├─→ 启用日志记录
+       │
+       ├─→ 启用 Wire 追踪
+       │
+       ├─→ 启动 CLI
+       │   ├─→ cli() 函数
+       │   │   └─→ KimiCLI.create()  [断点 1]
+       │   │
+       │   ├─→ KimiCLI.run()
+       │   │   └─→ Shell.run()  [断点 2]
+       │   │
+       │   └─→ 等待用户输入 [断点 3]
+       │
+       ├─→ 用户输入: "你好"
+       │
+       ├─→ Shell.run_soul_command()  [断点 4]
+       │
+       ├─→ run_soul()  [断点 5]
+       │   ├─→ wire = Wire(...)  [断点 6]
+       │   ├─→ ui_task = create_task(...)  [断点 7]
+       │   └─→ soul_task = create_task(...)  [断点 8]
+       │
+       ├─→ Soul 和 UI 并行运行  [断点 9]
+       │   ├─→ Soul 发送消息: wire_send(msg)
+       │   └─→ UI 接收消息: msg = await wire.receive()
+       │
+       ├─→ Wire 消息流
+       │   ├─→ TurnBegin (消息 #1)  [打印到 Console]
+       │   ├─→ StepBegin (消息 #2)
+       │   ├─→ TextPart (消息 #3-N)
+       │   └─→ TurnEnd (最后一条)
+       │
+       └─→ Wire.shutdown()  [断点 10]
+
+================================================================================
+🔍 10 个关键断点位置
+================================================================================
+
+在 PyCharm 中左键点击行号左侧，添加红色圆点即可设置断点。
+
+【断点 1】CLI 启动
+  文件: src/kimi_cli/cli/__init__.py
+  行号: ~710
+  观看: sys.argv = ["kimi", "--print"]
+
+【断点 2】KimiCLI 创建
+  文件: src/kimi_cli/app.py
+  行号: ~30-50 (KimiCLI.create())
+  观看:
+    - config: 配置对象
+    - llm: LLM 对象
+    - soul: Soul 对象
+    - runtime: 运行时对象
+
+【断点 3】会话初始化
+  文件: src/kimi_cli/app.py
+  行号: ~60-70 (Session.create())
+  观看:
+    - session: Session 对象
+    - session.wire_file: Wire 文件路径
+    输出: ~/.kimi/sessions/<hash>/<session-id>/wire.jsonl
+
+【断点 4】Shell UI 创建
+  文件: src/kimi_cli/ui/shell/__init__.py
+  行号: ~35-50 (Shell.__init__())
+  观看:
+    - self.soul: 引用的 Soul 对象
+    - self._available_slash_commands: 可用命令列表
+
+【断点 5】用户输入提示
+  文件: src/kimi_cli/ui/shell/__init__.py
+  行号: ~85-100 (Shell.run())
+  观看:
+    - user_input: "你好"（或用户输入的内容）
+
+【断点 6】执行 Soul 命令
+  文件: src/kimi_cli/ui/shell/__init__.py
+  行号: ~238-250 (Shell.run_soul_command())
+  观看:
+    - cancel_event: 中断事件
+    - await run_soul(...) 的参数
+
+【断点 7】Wire 创建
+  文件: src/kimi_cli/soul/__init__.py
+  行号: ~176 (wire = Wire(file_backend=wire_file))
+  观看:
+    - wire: Wire 对象
+    - wire._raw_queue: 原始消息队列
+    - wire._merged_queue: 合并消息队列
+    - wire._recorder: 文件持久化记录器
+
+【断点 8】设置 ContextVar
+  文件: src/kimi_cli/soul/__init__.py
+  行号: ~177 (_current_wire.set(wire))
+  观看:
+    - _current_wire: ContextVar 对象
+    - 验证 Soul 内部能访问 Wire
+
+【断点 9】启动 UI 和 Soul 任务
+  文件: src/kimi_cli/soul/__init__.py
+  行号: ~180 (ui_task = create_task(...))
+  行号: ~183 (soul_task = create_task(...))
+  观看:
+    - ui_task: asyncio.Task
+    - soul_task: asyncio.Task
+    - 两个任务同时运行
+
+【断点 10】Soul 消息发送
+  文件: src/kimi_cli/soul/kimisoul.py
+  行号: ~241 (wire_send(TurnBegin(...)))
+  观看:
+    - msg.user_input: "你好"
+    - 控制台输出: [Wire Message #1] SEND
+
+【断点 11】UI 消息接收
+  文件: src/kimi_cli/ui/shell/visualize.py
+  行号: ~100-150 (visualize())
+  观看:
+    - msg: 接收到的消息
+    - msg 的类型: TurnBegin, StepBegin, TextPart 等
+
+【断点 12】Wire 关闭
+  文件: src/kimi_cli/soul/__init__.py
+  行号: ~208-209 (wire.shutdown(), await wire.join())
+  观看:
+    - 清理过程
+
+================================================================================
+📝 在调试器中应该观察什么
+================================================================================
+
+在 PyCharm 的 Variables 面板中展开这些变量：
+
+1. wire 对象
+   wire
+   ├─ _raw_queue
+   │  ├─ _subscribers: dict
+   │  └─ _items: deque
+   ├─ _merged_queue
+   ├─ _soul_side
+   │  ├─ _raw_queue
+   │  ├─ _merged_queue
+   │  └─ _merge_buffer
+   └─ _recorder
+      ├─ _wire_file
+      └─ _task
+
+2. soul 对象
+   soul
+   ├─ _agent
+   │  ├─ name
+   │  ├─ system_prompt
+   │  └─ toolset
+   ├─ _runtime
+   │  ├─ llm
+   │  ├─ session
+   │  └─ config
+   ├─ _context
+   │  ├─ history: list[Message]
+   │  └─ token_count: int
+   └─ _steer_queue
+
+3. Wire 消息
+   msg
+   ├─ type: str (消息类型名称)
+   ├─ 根据类型有不同字段:
+   │  ├─ TurnBegin: user_input
+   │  ├─ StepBegin: n
+   │  ├─ TextPart: text
+   │  ├─ StatusUpdate: context_usage, token_usage
+   │  ├─ ToolResult: ...
+   │  └─ ...
+   └─ (继续展开查看具体值)
+
+================================================================================
+💻 实际操作步骤（推荐）
+================================================================================
+
+第一遍：查看完整流程
+  1. 打开终端，运行: python debug_wire_flow.py
+  2. 阅读输出的断点指南
+  3. 阅读数据流可视化
+  4. 理解流程
+
+第二遍：手动设置断点
+  1. 在 PyCharm 中打开 debug_wire_flow.py
+  2. 按照打印的指南，设置 5-7 个关键断点
+  3. 右键 → Debug 'debug_wire_flow'
+  4. 按 F9 单步执行，观察 Variables 面板
+
+第三遍：深度追踪
+  1. 在 Wire 创建处设置断点（行 176）
+  2. 在消息发送处设置条件断点
+     条件: isinstance(msg, TurnBegin)
+  3. 逐步执行，追踪每条消息
+
+第四遍：分析持久化文件
+  1. 运行完整流程
+  2. 查看 Wire 文件: cat ~/.kimi/sessions/*/*/wire.jsonl | jq '.'
+  3. 验证消息顺序和内容
+
+================================================================================
+🔧 常用调试命令
+================================================================================
+
+# 运行调试脚本，输出到文件
+python debug_wire_flow.py > /tmp/wire_debug.log 2>&1
+
+# 查看 Wire 消息统计
+grep "Wire Message" /tmp/wire_debug.log | wc -l
+
+# 查看 Wire 消息类型分布
+grep "Type:" /tmp/wire_debug.log | sort | uniq -c
+
+# 查看 Wire 消息文件
+cat ~/.kimi/sessions/*/*/wire.jsonl | jq '.'
+
+# 只显示 TurnBegin 消息
+cat ~/.kimi/sessions/*/*/wire.jsonl | jq 'select(.type == "TurnBegin")'
+
+# 统计消息类型
+cat ~/.kimi/sessions/*/*/wire.jsonl | jq '.type' | sort | uniq -c
+
+# 与 Context 文件比对
+diff <(cat ~/.kimi/sessions/*/*/context.jsonl | jq '.') \
+     <(cat ~/.kimi/sessions/*/*/wire.jsonl | jq '.')
+
+================================================================================
+📚 文件清单
+================================================================================
+
+新创建的文件：
+
+1. debug_wire_flow.py
+   - 完整的调试脚本
+   - 包含断点指南
+   - 包含数据流可视化
+   - 自动追踪 Wire 消息
+   - 打印消息统计
+
+2. WIRE_DEBUG_QUICK_REF.md
+   - 快速参考卡
+   - 关键断点速查表
+   - 常用命令集合
+   - FAQ
+
+3. HOW_TO_DEBUG_WIRE_FLOW.txt
+   - 本文件
+   - 完整的调试指南
+
+相关源代码文件：
+
+- src/kimi_cli/cli/__init__.py (CLI 入口)
+- src/kimi_cli/app.py (KimiCLI 类)
+- src/kimi_cli/ui/shell/__init__.py (Shell UI)
+- src/kimi_cli/soul/__init__.py (run_soul 函数)
+- src/kimi_cli/soul/kimisoul.py (KimiSoul 类)
+- src/kimi_cli/wire/__init__.py (Wire 类)
+- src/kimi_cli/ui/shell/visualize.py (UI 循环)
+
+================================================================================
+✅ 调试检查清单
+================================================================================
+
+基础理解阶段：
+  ☐ 理解 CLI 启动流程
+  ☐ 理解 Wire 协议的作用
+  ☐ 理解 Soul 和 UI 的并行关系
+  ☐ 理解消息发送和接收的机制
+
+实践调试阶段：
+  ☐ 运行 debug_wire_flow.py
+  ☐ 查看打印的完整流程图
+  ☐ 找到 Wire 文件的路径
+  ☐ 在 Wire 创建处设置断点
+  ☐ 单步执行并观察变量
+
+深度分析阶段：
+  ☐ 追踪第一条 Wire 消息（TurnBegin）
+  ☐ 观察 Soul 中的 wire_send() 调用
+  ☐ 观察 UI 中的 wire.receive() 调用
+  ☐ 理解消息队列和合并机制
+  ☐ 查看 Wire 文件中的完整消息记录
+
+高级调试阶段：
+  ☐ 添加条件断点
+  ☐ 修改源代码添加 breakpoint()
+  ☐ 使用 breakpoint() 进行实时调试
+  ☐ 分析 Wire 文件和 Context 文件的关系
+
+================================================================================
+🎓 推荐学习顺序
+================================================================================
+
+1️⃣ 先读文档（5 分钟）
+   → HOW_TO_DEBUG_WIRE_FLOW.txt (本文件)
+
+2️⃣ 快速查看流程（5 分钟）
+   $ python debug_wire_flow.py | head -100
+
+3️⃣ 理解架构（10 分钟）
+   读上文提到的 "Wire 协议详解"
+
+4️⃣ 手动调试（20 分钟）
+   → PyCharm 中设置断点
+   → 按照流程单步执行
+
+5️⃣ 深度分析（30+ 分钟）
+   → 追踪消息流
+   → 查看持久化文件
+   → 修改代码添加断点
+
+================================================================================
+💡 关键要点
+================================================================================
+
+✓ Wire 是 Soul 和 UI 之间的通信通道
+✓ Soul 发送消息，UI 接收并显示
+✓ 两者通过 asyncio 并行运行
+✓ 消息队列有两个：raw (原始) 和 merged (合并)
+✓ 消息可以持久化到文件
+✓ 可以追踪完整的消息流
+✓ 使用 ContextVar 让 Soul 访问 Wire
+
+================================================================================
+🚀 现在开始调试！
+================================================================================
+
+1. 运行调试脚本:
+   $ python debug_wire_flow.py
+
+2. 按照指南设置断点
+
+3. 在 PyCharm 中 Debug
+
+4. 观察 Variables 面板
+
+5. 理解完整流程
+
+祝你调试愉快！✨
+
+有问题？查看 WIRE_DEBUG_QUICK_REF.md
+

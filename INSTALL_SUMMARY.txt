@@ -1,0 +1,234 @@
+================================================================================
+                  ✨ Wire Server 调试环境 - 完整安装总结 ✨
+================================================================================
+
+你现在已经拥有一套完整的 Wire Server 调试工具！
+
+🎯 两个核心调试方案已就绪
+================================================================================
+
+【方案1：Debug 客户端】- debug_wire_client.py
+    用途：完全可控，支持交互和单步调试
+    特点：
+      ✓ 实时显示所有 JSON-RPC 消息
+      ✓ 自动创建或使用指定 session
+      ✓ 完整的消息流可视化
+      ✓ IDE 中支持设置断点
+
+    快速运行：
+      python debug_wire_client.py -i "你的问题"
+
+【方案2：stdin 重定向】- run_wire_debug.sh / run_wire_debug.bat
+    用途：模拟真实管道通信，快速验证
+    特点：
+      ✓ 模拟生产环境的 stdio 通信
+      ✓ 支持批量测试
+      ✓ 跨平台兼容（Windows/macOS/Linux）
+      ✓ 自动 session 创建
+
+    快速运行：
+      bash run_wire_debug.sh         # macOS/Linux
+      run_wire_debug.bat             # Windows
+
+📋 已为你创建的文件
+================================================================================
+
+核心调试工具：
+  ✓ debug_wire_client.py       - 方案1：完整的 Debug 客户端
+  ✓ run_wire_debug.sh          - 方案2：Linux/macOS 启动脚本
+  ✓ run_wire_debug.bat         - 方案2：Windows 启动脚本
+  ✓ quick_debug.py             - 统一启动器
+
+配置和数据：
+  ✓ test_wire_input.jsonl      - 测试输入数据模板
+  ✓ .idea_launch_config_template.json - IDE 配置模板
+
+文档：
+  ✓ WIRE_DEBUG_QUICK_START.md  - 快速开始指南（3 分钟）
+  ✓ DEBUG_WIRE_GUIDE.md        - 完整文档（详细信息）
+
+🚀 立即开始（选一个）
+================================================================================
+
+最快速（20 秒）：
+  cd /Users/thosor/Desktop/kimi-cli
+  python debug_wire_client.py -i "hello"
+
+或者：
+  bash run_wire_debug.sh
+
+或者：
+  python quick_debug.py client
+
+📖 推荐阅读顺序
+================================================================================
+
+1️⃣ 先读这个（5 分钟）：
+   WIRE_DEBUG_QUICK_START.md
+
+   学习：
+     - 两个方案的对比
+     - 如何在 IDE 中配置
+     - 常见用法示例
+
+2️⃣ 然后试试这个（1 分钟）：
+   python debug_wire_client.py -i "test"
+
+   看到：
+     - [→ SEND] 消息
+     - [← RECV] 响应
+     - 实时的消息交互
+
+3️⃣ 需要详细信息？（按需）：
+   DEBUG_WIRE_GUIDE.md
+
+   包含：
+     - 完整的 API 参考
+     - 问题排除指南
+     - 高级用法
+
+🔧 快速 IDE 配置（5 分钟）
+================================================================================
+
+PyCharm/WebStorm:
+  1. Run → Edit Configurations
+  2. + 新建 Python 配置
+  3. 名称：Debug Wire Client
+  4. Script path：debug_wire_client.py
+  5. Parameters：-i "你的问题"
+  6. Apply → 按 Shift+F10 运行
+
+VSCode:
+  1. 打开 .vscode/launch.json
+  2. 添加：
+     {
+       "name": "Debug Wire",
+       "type": "python",
+       "request": "launch",
+       "program": "${workspaceFolder}/debug_wire_client.py",
+       "console": "integratedTerminal",
+       "args": ["-i", "test"]
+     }
+  3. 按 F5 运行
+
+💡 核心用法（常见场景）
+================================================================================
+
+【场景1：快速功能测试】
+  python debug_wire_client.py -i "写一个Python程序"
+
+【场景2：测试特定 session】
+  python debug_wire_client.py 550e56f6-8ff8-4ea8-9d9f-588f9f245a0e
+
+【场景3：在 IDE 中单步调试】
+  1. 在 src/kimi_cli/wire/server.py 设置断点
+  2. 运行 "Debug Wire Client" 配置
+  3. IDE 会在断点处暂停
+
+【场景4：模拟生产环境】
+  bash run_wire_debug.sh
+
+【场景5：查看实时日志】
+  tail -f ~/.kimi/logs/kimi.log
+
+✅ 验证清单
+================================================================================
+
+运行此命令验证一切正常：
+
+  # 1. 检查文件
+  ls -lh debug_wire_client.py run_wire_debug.sh test_wire_input.jsonl
+
+  # 2. 测试方案1（Ctrl+C 停止）
+  python debug_wire_client.py -i "test" | head -20
+
+  # 3. 检查权限
+  ls -l *.sh | grep x
+
+预期结果：
+  ✓ 所有文件都存在
+  ✓ 看到 "[→ SEND]" 和 "[← RECV]" 消息
+  ✓ *.sh 文件有执行权限 (x)
+
+❓ 我现在应该做什么？
+================================================================================
+
+选项 A - 快速上手（推荐）：
+  1. 打开 WIRE_DEBUG_QUICK_START.md（3 分钟）
+  2. 运行一个示例（1 分钟）
+  3. 在 IDE 中配置（5 分钟）
+  ⏱️ 总时间：9 分钟，你就可以调试了！
+
+选项 B - 深入理解：
+  1. 阅读 DEBUG_WIRE_GUIDE.md（20 分钟）
+  2. 尝试所有用例
+  3. 自定义测试场景
+  ⏱️ 总时间：1 小时，深入掌握
+
+选项 C - 即刻开始：
+  python debug_wire_client.py -i "hello"
+  ⏱️ 立即调试！
+
+🎯 主要特性总结
+================================================================================
+
+【方案1 的优势】
+  ✓ 完全控制消息流
+  ✓ 实时可视化
+  ✓ 支持中断调试
+  ✓ 自动日志收集
+
+【方案2 的优势】
+  ✓ 更接近真实场景
+  ✓ 更简单快速
+  ✓ 支持自动化
+  ✓ 跨平台一致
+
+【合起来】
+  ✓ 功能完整
+  ✓ 开发高效
+  ✓ 测试全面
+  ✓ 使用简单
+
+📚 文件位置
+================================================================================
+
+调试工具：
+  /Users/thosor/Desktop/kimi-cli/debug_wire_client.py
+  /Users/thosor/Desktop/kimi-cli/run_wire_debug.sh
+  /Users/thosor/Desktop/kimi-cli/run_wire_debug.bat
+  /Users/thosor/Desktop/kimi-cli/quick_debug.py
+
+文档：
+  /Users/thosor/Desktop/kimi-cli/WIRE_DEBUG_QUICK_START.md
+  /Users/thosor/Desktop/kimi-cli/DEBUG_WIRE_GUIDE.md
+
+源代码：
+  src/kimi_cli/wire/server.py
+  src/kimi_cli/soul/kimisoul.py
+  src/kimi_cli/soul/__init__.py
+
+🎉 恭喜！你现在拥有：
+================================================================================
+
+✨ 完整的 Wire Server 调试环境
+✨ 两种灵活的测试方案
+✨ 详细的文档和示例
+✨ IDE 集成支持
+✨ 快速启动脚本
+
+现在你可以：
+  ✅ 调试 stdio 通信
+  ✅ 单步执行代码
+  ✅ 查看消息流
+  ✅ 测试各种场景
+  ✅ 记录交互过程
+
+================================================================================
+
+                    准备好了？现在就开始吧！🚀
+
+                打开 WIRE_DEBUG_QUICK_START.md 开始调试！
+
+================================================================================
+

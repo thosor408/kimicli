@@ -1,0 +1,209 @@
+@startuml kimi_web_architecture
+title kimi web 组件架构图\n各层职责与关键关系
+
+skinparam componentStyle rectangle
+skinparam rectangleBorderColor #4169E1
+skinparam rectangleBackgroundColor #EEF4FF
+skinparam arrowColor #2C3E50
+skinparam arrowThickness 1.5
+skinparam noteBorderColor #DAA520
+skinparam noteBackgroundColor #FFFACD
+skinparam packageBorderColor #7B68EE
+skinparam packageBackgroundColor #F8F5FF
+skinparam defaultFontSize 13
+
+package "① 命令行入口层" as CLI_LAYER {
+  rectangle "cli/__init__.py\nTyper kimi" as CLI {
+    note right of CLI : 主命令入口\ncli.add_typer(web_cli, "web")\ncli.add_typer(mcp_cli, "mcp")
+  }
+  rectangle "cli/web.py\nTyper web" as WebCLI {
+    note right of WebCLI : kimi web 子命令\n参数: host / port / --network\n调用 run_web_server()
+  }
+  CLI -right-> WebCLI : 路由分发
+}
+
+package "② Web 服务层" as WEB_LAYER {
+  rectangle "web/app.py\nrun_web_server()" as RunServer {
+    note right of RunServer
+      1. 端口探测 find_available_port(5494)
+      2. 生成 session_token（公网模式）
+      3. 打印 ASCII Banner
+      4. 后台线程 1.5s 后打开浏览器
+      5. uvicorn.run(factory=True) ← 阻塞
+    end note
+  }
+  rectangle "web/app.py\ncreate_app() → FastAPI" as FastAPIApp {
+    note right of FastAPIApp
+      工厂函数，uvicorn 调用
+      注册中间件:
+        GZipMiddleware
+        AuthMiddleware
+        CORSMiddleware
+      注册路由:
+        /api/config
+        /api/sessions (含 WebSocket)
+        /api/work-dirs
+      挂载静态文件 (兜底)
+    end note
+  }
+  rectangle "web/app.py\nlifespan()" as Lifespan {
+    note right of Lifespan
+      yield 前: KimiCLIRunner().start()
+      yield 后（Ctrl+C）: runner.stop()
+    end note
+  }
+  RunServer -right-> FastAPIApp : uvicorn.run(factory=True)
+  FastAPIApp -down-> Lifespan : 生命周期钩子
+}
+
+package "③ Session 管理层" as SESSION_LAYER {
+  rectangle "web/runner/process.py\nKimiCLIRunner" as KimiRunner {
+    note right of KimiRunner
+      字典容器: _sessions: dict[UUID, SessionProcess]
+      start(): pass (懒加载)
+      get_or_create_session(id): 按需创建
+      restart_running_workers(): 配置更新时重启
+    end note
+  }
+  rectangle "web/runner/process.py\nSessionProcess" as SessionProc {
+    note right of SessionProc
+      管理单个 session 的 Worker 子进程
+      状态机: stopped | idle | busy | restarting | error
+      _websockets: set[WebSocket] (支持多标签页)
+      _replay_buffers: 回放期间缓冲实时消息
+      _read_task: 后台读取 stdout (_read_loop)
+    end note
+  }
+  rectangle "web/api/sessions.py\nsession_stream()" as SessionStream {
+    note right of SessionStream
+      WebSocket 入口
+      1. 鉴权 (token / origin / LAN)
+      2. 回放历史 replay_history()
+      3. 启动 Worker: session_process.start()
+      4. 转发消息循环 receive_text() → send_message()
+    end note
+  }
+  Lifespan -right-> KimiRunner : 创建/停止
+  KimiRunner -down-> SessionProc : 创建管理
+  SessionStream -right-> KimiRunner : get_or_create_session()
+  SessionStream -down-> SessionProc : start() / send_message()
+}
+
+package "④ Worker 子进程层（每 session 独立）" as WORKER_LAYER {
+  rectangle "web/runner/worker.py\nrun_worker()" as WorkerProcess {
+    note right of WorkerProcess
+      asyncio.create_subprocess_exec(
+        "python -m kimi_cli.web.runner.worker",
+        session_id, stdin=PIPE, stdout=PIPE
+      )
+      1. load_session_by_id()
+      2. KimiCLI.create(session, mcp_configs)
+      3. kimi_cli.run_wire_stdio()
+    end note
+  }
+  rectangle "wire/\nWireServer" as WireServer {
+    note right of WireServer
+      JSON-RPC 协议
+      监听 stdin: 接收 prompt / cancel
+      输出 stdout: 发送 event / request / response
+    end note
+  }
+  SessionProc -right-> WorkerProcess : asyncio.create_subprocess_exec\n\n<< stdin / stdout 管道 >>
+  WorkerProcess -down-> WireServer : run_wire_stdio()
+}
+
+package "⑤ Agent 核心层" as AGENT_LAYER {
+  rectangle "app.py\nKimiCLI" as KimiCLICore {
+    note right of KimiCLICore
+      KimiCLI.create():
+        加载 Config / Session
+        创建 LLM Provider
+        构建 Runtime + Agent
+        初始化 KimiSoul
+    end note
+  }
+  rectangle "soul/kimisoul.py\nKimiSoul" as KimiSoulCore {
+    note right of KimiSoulCore
+      核心 Agent 循环:
+        接收用户输入
+        构建 Context (history)
+        调用 LLM (kosong.step)
+        执行工具 (KimiToolset)
+        Context 压缩 (Compaction)
+    end note
+  }
+  rectangle "soul/toolset.py\nKimiToolset" as Toolset {
+    note right of Toolset
+      工具注册与分发
+      依赖注入 (Runtime)
+      内置工具: shell/file/web/think/todo
+      MCP 工具桥接
+    end note
+  }
+  rectangle "packages/kosong\nLLM 抽象层" as Kosong {
+    note right of Kosong
+      kosong.step(): 单轮 LLM 调用
+      支持流式输出
+      统一 Message 结构
+      多 Provider 适配
+    end note
+  }
+  WireServer -right-> KimiCLICore : 创建
+  KimiCLICore -down-> KimiSoulCore : 创建并运行
+  KimiSoulCore -down-> Toolset : 工具调用
+  KimiSoulCore -right-> Kosong : LLM 调用
+}
+
+package "⑥ 浏览器 React 层" as BROWSER_LAYER {
+  rectangle "web/static/index.html\nReact SPA" as ReactApp {
+    note right of ReactApp
+      GET /api/sessions  → 历史列表
+      POST /api/sessions → 创建 session
+      WebSocket ws://localhost:5494/api/sessions/{id}/stream
+      实时渲染 token 流
+      历史回放重建对话界面
+    end note
+  }
+}
+
+package "⑦ 持久化层" as STORAGE_LAYER {
+  rectangle "~/.kimi/sessions/{id}/\nwire.jsonl" as WireFile {
+    note right of WireFile
+      每条 Wire 消息一行 JSON
+      历史回放数据源
+    end note
+  }
+  rectangle "~/.kimi/sessions/{id}/\ncontext.jsonl" as ContextFile {
+    note right of ContextFile
+      LLM 对话历史
+      Token 计数 / Compaction
+    end note
+  }
+}
+
+' 跨层连接
+WebCLI -down-> RunServer : 调用
+ReactApp -up-> SessionStream : WebSocket\n(双向 JSON-RPC)
+ReactApp -up-> FastAPIApp : HTTP REST API
+KimiSoulCore -down-> WireFile : 写入 wire 消息
+KimiSoulCore -down-> ContextFile : 写入 context
+SessionStream -up-> WireFile : 回放历史 replay_history()
+
+legend right
+  **通信协议说明**
+  ----
+  浏览器 ↔ 服务器: WebSocket (JSON-RPC)
+  SessionProcess ↔ Worker: stdin/stdout (JSON-RPC)
+  Worker → LLM: HTTPS / HTTP/2
+  ----
+  **懒加载策略**
+  KimiCLIRunner.start() 什么都不做
+  直到 WebSocket 连接才 spawn Worker
+  ----
+  **隔离策略**
+  每个 Session 独立 Worker 子进程
+  进程崩溃不影响其他 Session 和服务器
+endlegend
+
+@enduml
+
